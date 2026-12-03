@@ -236,16 +236,11 @@ proc neighbours(doc: PdDoc; n: PdNode): seq[PdNode] =
 
 proc orderRows(doc: PdDoc; rs: var seq[seq[PdNode]]) =
   ## Barycentre sweeps: each node towards the mean position of its neighbours
-  ## in the other rows. A row with pinned order keeps it; the triangle goes first.
+  ## in the other rows. Pinned order wins; the triangle goes first; a factor's
+  ## single indicator is put back beside it after each sort, on the outer side.
   proc key(n: PdNode; doc: PdDoc): float =
     if n.kind == pkMean: return -1e9
     if n.pinnedOrder >= 0: return float(n.pinnedOrder) - 1e6
-    if n.beside != nil:                       # on the outer side of its factor
-      let u = n.beside
-      var count = 0
-      for m in doc.nodes:
-        if m.rank == u.rank and m.beside == nil: inc count
-      return float(u.order) + (if float(u.order) < float(count - 1) / 2: -0.5 else: 0.5)
     var s = 0.0
     var k = 0
     for m in doc.neighbours(n):
@@ -255,16 +250,36 @@ proc orderRows(doc: PdDoc; rs: var seq[seq[PdNode]]) =
   for _ in 0 ..< 6:
     for r in 0 ..< rs.len:
       var keyed: seq[(float, int, PdNode)]
-      for i, n in rs[r]: keyed.add (key(n, doc), i, n)
+      var besides: seq[PdNode]
+      for i, n in rs[r]:
+        if n.beside != nil and n.beside.rank == r: besides.add n
+        else: keyed.add (key(n, doc), i, n)
       keyed.sort(proc (x, y: (float, int, PdNode)): int = cmp((x[0], x[1]), (y[0], y[1])))
-      rs[r].setLen 0
-      for i, t in keyed:
-        t[2].order = i
-        rs[r].add t[2]
+      var row: seq[PdNode]
+      for t in keyed: row.add t[2]
+      for b in besides:
+        let at = row.find(b.beside)
+        if float(at) < float(row.len - 1) / 2: row.insert(b, at)   # left half: to its left
+        else: row.insert(b, at + 1)
+      rs[r] = row
+      for i, n in row: n.order = i
+
+proc separate(row: seq[PdNode]; want: seq[float]): seq[float] =
+  ## Positions as close to `want` as the order and gaps allow: pushed apart
+  ## left to right and right to left, averaged, then made legal again.
+  let n = row.len
+  var l = want
+  var r = want
+  proc gap(i: int): float = row[i - 1].w / 2 + NodeGap + row[i].w / 2
+  for i in 1 ..< n: l[i] = max(l[i], l[i - 1] + gap(i))
+  for i in countdown(n - 2, 0): r[i] = min(r[i], r[i + 1] - gap(i + 1))
+  result = newSeq[float](n)
+  for i in 0 ..< n: result[i] = (l[i] + r[i]) / 2
+  for i in 1 ..< n: result[i] = max(result[i], result[i - 1] + gap(i))
 
 proc placeRows(doc: PdDoc; rs: seq[seq[PdNode]]) =
-  ## Rows centred, then nodes pulled towards their neighbours, keeping order
-  ## and gaps.
+  ## Rows centred, then nodes pulled towards their neighbours in the other
+  ## rows, keeping order and gaps; each row then slides as a whole under them.
   for r, row in rs:
     var width = 0.0
     for n in row: width += n.w
@@ -274,33 +289,38 @@ proc placeRows(doc: PdDoc; rs: seq[seq[PdNode]]) =
       n.x = x + n.w / 2
       n.y = float(r) * RowGap
       x += n.w + NodeGap
-  for _ in 0 ..< 8:
+  proc pull(doc: PdDoc; n: PdNode): (float, int) =
+    var s = 0.0
+    var k = 0
+    for m in doc.neighbours(n):
+      if m.rank != n.rank: s += m.x; inc k
+    (s, k)
+  for _ in 0 ..< 12:
     for row in rs:
       if row.len == 0: continue
       var want = newSeq[float](row.len)
       for i, n in row:
-        var s = 0.0
-        var k = 0
-        for m in doc.neighbours(n):
-          if m.rank != n.rank: s += m.x; inc k
+        let (s, k) = pull(doc, n)
         want[i] = if n.kind == pkMean:          # just left of what it points at
                     block:
                       var lo = Inf
                       for e in doc.edges:
-                        if e.a == n.id: lo = min(lo, doc.byId[e.b].x)
-                      if lo == Inf: n.x else: lo - 110
-                  elif n.beside != nil: n.beside.x   # pushed out beside it by the gap rules
+                        if e.a == n.id: lo = min(lo, doc.byId[e.b].x - doc.byId[e.b].w / 2)
+                      if lo == Inf: n.x else: lo - 70
+                  elif n.beside != nil: n.beside.x + (if n.order < n.beside.order: -1.0 else: 1.0) * 1e-3
                   elif k == 0: n.x
-                  else: 0.5 * n.x + 0.5 * s / float(k)
-      for i, n in row:                     # left to right: no overlap
-        n.x = want[i]
-        if i > 0:
-          let p = row[i - 1]
-          n.x = max(n.x, p.x + p.w / 2 + NodeGap + n.w / 2)
-      for i in countdown(row.len - 2, 0):  # right to left: back towards the wish
-        let n = row[i]
-        let q = row[i + 1]
-        n.x = min(n.x, q.x - q.w / 2 - NodeGap - n.w / 2)
+                  else: s / float(k)
+      let xs = separate(row, want)
+      for i, n in row: n.x = xs[i]
+      # slide the whole row so that, on average, it sits under its neighbours
+      var shift = 0.0
+      var k = 0
+      for n in row:
+        if n.kind == pkMean or n.beside != nil: continue
+        let (s, c) = pull(doc, n)
+        if c > 0: shift += s / float(c) - n.x; inc k
+      if k > 0:
+        for n in row: n.x += shift / float(k)
 
 # -- geometry ------------------------------------------------------------------------
 
