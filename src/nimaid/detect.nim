@@ -41,4 +41,6 @@ proc detectDiagramType*(rawText: string): string =
     return "xychart"
   if text.startsWith("pie"):
     return "pie"
+  if text.startsWith("pathDiagram"):
+    return "pathdiagram"
   return "unknown"

@@ -1,0 +1,43 @@
+pathDiagram
+  latent Ap1, Aq1, Aq2, E1, E2, Ap2, Int, Shape
+  observed PGS_ADnoAPOE, PGS_APOE, y1, y2, y3, y4
+  Ap1 --> PGS_ADnoAPOE : 0.99
+  Ap2 --> PGS_APOE : 1.0
+  Ap1 --> Int : -0.11
+  Ap1 -.-> Shape : -0.03
+  Aq1 --> Int : 0.89
+  Aq1 --> Shape : 0.15
+  Aq2 --> Shape : 0.24
+  E1 --> Int : 0.51
+  E1 -.-> Shape : 0.07
+  E2 -.-> Shape : -0.07
+  Ap2 -.-> Int : -0.03
+  Ap2 --> Shape : -0.04
+  Int --> y1
+  Int --> y2
+  Int --> y3
+  Int --> y4
+  Shape --> y1 : data.age1
+  Shape --> y2 : data.age2
+  Shape --> y3 : data.age3
+  Shape --> y4 : data.age4
+  Ap1 <--> Ap1
+  Ap2 <--> Ap2
+  Aq1 <--> Aq1
+  Aq2 <--> Aq2
+  E1 <--> E1
+  E2 <--> E2
+  y1 <--> y1 : 0.24
+  y2 <--> y2 : 0.24
+  y3 <--> y3 : 0.24
+  y4 <--> y4 : 0.24
+  1 --> Int : -0.88
+  1 --> Shape : -0.53
+  classDef A fill:#c81900,stroke:#000,color:#fff,line:#c81900
+  classDef Ap1 fill:#6e0e00,stroke:#000,color:#fff,line:#6e0e00
+  classDef Ap2 fill:#ff6a4d,stroke:#000,color:#fff,line:#ff6a4d
+  classDef E fill:#ffc800,stroke:#000,color:#fff,line:#ffc800
+  class Aq1,Aq2 A
+  class Ap1 Ap1
+  class Ap2 Ap2
+  class E1,E2 E

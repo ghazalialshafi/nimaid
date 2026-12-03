@@ -1,8 +1,8 @@
 import std/strutils
-import nimaid/[sankey, treemap, radar, kanban, packet, journey, quadrant, timeline, xychart, pie, chartheme, chartkit, gantt, gitgraph, mindmap, diagrams, gfx, svg, gif, config, sequence, detect, emoji, types, preprocess, theme, flowdb,
+import nimaid/[pathdiagram, sankey, treemap, radar, kanban, packet, journey, quadrant, timeline, xychart, pie, chartheme, chartkit, gantt, gitgraph, mindmap, diagrams, gfx, svg, gif, config, sequence, detect, emoji, types, preprocess, theme, flowdb,
                 flowparser, dagre_adapter, painter, label, textmetrics, png]
 from nimaid/purevg import pvg_engine_init, pvg_engine_term
-export sankey, treemap, radar, kanban, packet, journey, quadrant, timeline, xychart, pie, chartheme, chartkit, gantt, gitgraph, mindmap, diagrams, gfx, svg, gif, config, sequence, detect, emoji, types, theme, flowdb, dagre_adapter, painter,
+export pathdiagram, sankey, treemap, radar, kanban, packet, journey, quadrant, timeline, xychart, pie, chartheme, chartkit, gantt, gitgraph, mindmap, diagrams, gfx, svg, gif, config, sequence, detect, emoji, types, theme, flowdb, dagre_adapter, painter,
        label, textmetrics, png
 
 const nimaidVersion* = "0.6.1"
@@ -103,6 +103,11 @@ proc buildMermaidSceneLoaded*(text: string, scale: float, themeName: string): Co
     let cleaned = stripAnyComments(stripDirectives(fm.text))
     let (scene, bounds) = xychartScene(cleaned, chartVars(text, themeName), fm.title)
     result = composeScene(scene, bounds, th, 0.0, scale)
+  of "pathdiagram":
+    let fm = extractFrontMatter(text)
+    let cleaned = stripAnyComments(stripDirectives(fm.text))
+    let (scene, bounds) = pathDiagramScene(cleaned, th, fm.title)
+    result = composeScene(scene, bounds, th, 16.0, scale)
   of "pie":
     let fm = extractFrontMatter(text)
     let cleaned = stripAnyComments(stripDirectives(fm.text))

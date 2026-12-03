@@ -173,6 +173,7 @@ Add the repo to your `--path` (or `requires` it from nimble) and `import nimaid`
 | Radar | `radar-beta` | axes, curves, circle/polygon graticule, legend, `max`/`min`/`ticks` |
 | Treemap | `treemap-beta` | d3 squarified layout, nested sections, `classDef`, value formats |
 | Sankey | `sankey-beta` | d3-sankey layout, gradient/solid ribbons, node alignment, `nodeColors` |
+| Path diagram | `pathDiagram` | SEM in RAM conventions: latents, observed, means triangle, variance loops, covariances, definition-variable diamonds; drawn from OpenMx with `r/mxPathDiagram.R` |
 
 Details and the not-yet-supported list: [Diagram syntax reference](docs/reference/diagram-syntax.md).
 
