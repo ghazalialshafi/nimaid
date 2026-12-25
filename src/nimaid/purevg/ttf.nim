@@ -7,6 +7,9 @@ type
     segs*: seq[Seg]      ## font units, y-DOWN (already flipped)
     advance*: float
     gid*: int
+  GlyphExtent* = object
+    x0*, x1*: float
+    ok*: bool
   Font* = ref object
     data: string
     unitsPerEm*: int
@@ -16,6 +19,8 @@ type
     cmap12, cmap4, kernOff: int
     kernCache: Table[int, float]
     cache: Table[int, Glyph]
+    extents*: Table[(int, float), GlyphExtent]
+    widths*: Table[(float, string), float]  ## measured text widths (see textmetrics)
 
 proc u8(d: string, o: int): int = (if o < 0 or o >= d.len: 0 else: ord(d[o]))
 proc u16(d: string, o: int): int = (u8(d, o) shl 8) or u8(d, o + 1)
@@ -23,11 +28,12 @@ proc i16(d: string, o: int): int = (let v = u16(d, o); if v >= 0x8000: v - 0x100
 proc u32(d: string, o: int): int = (u16(d, o) shl 16) or u16(d, o + 2)
 proc i8(d: string, o: int): int = (let v = u8(d, o); if v >= 128: v - 256 else: v)
 
-proc parseFont*(data: string): Font =
-  if data.len < 12: return nil
-  let tag = data[0..3]
+proc parseFont*(src: sink string): Font =
+  if src.len < 12: return nil
+  let tag = src[0..3]
   if tag != "\0\1\0\0" and tag != "true": return nil   # CFF/OTTO and TTC unsupported
-  result = Font(data: data, cmap12: -1, cmap4: -1, kernOff: -1)
+  result = Font(data: src, cmap12: -1, cmap4: -1, kernOff: -1)
+  template data: untyped = result.data   # the font now owns the bytes
   var tabs: Table[string, int]
   for i in 0..<u16(data, 4): tabs[data[12 + 16 * i ..< 16 + 16 * i]] = u32(data, 20 + 16 * i)
   for need in ["head", "hhea", "maxp", "hmtx", "loca", "glyf", "cmap"]:
@@ -50,7 +56,7 @@ proc parseFont*(data: string): Font =
 proc lineAdvance*(f: Font): float = float(f.ascent - f.descent + f.lineGap)
 
 proc gidOf*(f: Font, code: int): int =
-  let d = f.data
+  template d: untyped = f.data   # `let` would copy the whole font
   if f.cmap12 >= 0:
     let s = f.cmap12
     for g in 0..<u32(d, s + 12):
@@ -107,7 +113,8 @@ proc loadRaw(f: Font, gid, depth: int): seq[Seg] =
   if gid < 0 or gid >= f.numGlyphs or depth > 6: return
   let o0 = f.locaAt(gid); let o1 = f.locaAt(gid + 1)
   if o1 <= o0: return
-  let d = f.data; let g = f.glyfOff + o0
+  template d: untyped = f.data   # `let` would copy the whole font
+  let g = f.glyfOff + o0
   let nc = i16(d, g)
   var p = g + 10
   if nc >= 0:
@@ -162,8 +169,10 @@ proc loadRaw(f: Font, gid, depth: int): seq[Seg] =
         result.add t
       if (fl and 0x20) == 0: break
 
-proc glyph*(f: Font, code: int): Glyph =
-  if code in f.cache: return f.cache[code]
+proc glyph*(f: Font, code: int): lent Glyph =
+  ## Cached; returned by reference so callers do not copy the outline.
+  f.cache.withValue(code, hit):
+    return hit[]
   let gid = f.gidOf(code)
   var g = Glyph()
   g.segs = f.loadRaw(gid, 0)
@@ -173,7 +182,7 @@ proc glyph*(f: Font, code: int): Glyph =
   g.advance = float(u16(f.data, f.hmtxOff + 4 * hm))
   g.gid = gid
   f.cache[code] = g
-  g
+  result = f.cache[code]
 
 proc codepoints*(s: string): seq[int] =
   for r in s.runes: result.add int(r)
@@ -183,7 +192,7 @@ proc kernPair*(f: Font, l, r: int): float =
   if f.kernOff < 0: return 0
   let key = (l shl 16) or r
   if key in f.kernCache: return f.kernCache[key]
-  let d = f.data
+  template d: untyped = f.data   # `let` would copy the whole font
   var k = f.kernOff
   let apple = u16(d, k) != 0
   var cnt = if apple: u32(d, k + 4) else: u16(d, k + 2)

@@ -135,14 +135,15 @@ proc cgAdd(cg: CG, a, b: int) =
 # ------------------------------------------------------------ cross count
 proc crossCount(c: Ctx, layering: seq[seq[int]]): float =
   var posArr = newSeq[int](c.n)
+  type SE = tuple[pos: int, weight: float]
+  var entries, es: seq[SE]    # reused from layer to layer
+  var tree: seq[float]
   for li in 1 ..< layering.len:
     let north = layering[li - 1]
     let south = layering[li]
     for i, v in south:
       if v >= 0: posArr[v] = i
-    type SE = tuple[pos: int, weight: float]
-    var entries: seq[SE]
-    var es: seq[SE]
+    entries.setLen(0)
     for v in north:
       if v < 0: continue
       es.setLen(0)
@@ -153,7 +154,8 @@ proc crossCount(c: Ctx, layering: seq[seq[int]]): float =
     while first < south.len: first = first shl 1
     let treeSize = 2 * first - 1
     dec first
-    var tree = newSeq[float](treeSize)
+    tree.setLen(0)
+    tree.setLen(treeSize)    # zeroed again
     for en in entries:
       var index = en.pos + first
       tree[index] += en.weight

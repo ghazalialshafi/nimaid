@@ -12,7 +12,7 @@ export svg.SvgTextMode
 const nimaidVersion* = "0.6.1"
 
 proc buildMermaidScene(text, fontPath: string, scale: float, emojiFontPath, themeName: string): Composed =
-  if emojiFontPath.len > 0: discard loadEmojiFont(emojiFontPath)
+  if emojiFontPath.len > 0: useEmojiFont(emojiFontPath)
   loadMermaidFont(fontPath)
   buildMermaidSceneLoaded(text, scale, themeName)
 

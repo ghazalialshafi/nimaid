@@ -1,5 +1,5 @@
 ## DEFLATE compressor (LZ77 hash chains + dynamic Huffman blocks) with zlib wrapper. No dependencies.
-import std/algorithm
+import std/[algorithm, bitops]
 
 type
   BitW = object
@@ -33,14 +33,26 @@ const
   distBase = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
   distExtra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
 
-proc lenCode(l: int): int =
-  var i = 28
-  while lenBase[i] > l: dec i
-  i
-proc distCode(d: int): int =
-  var i = 29
-  while distBase[i] > d: dec i
-  i
+proc lenTable(): array[259, uint8] =
+  for l in 3 .. 258:
+    var i = 28
+    while lenBase[i] > l: dec i
+    result[l] = uint8(i)
+proc distTable(): array[512, uint8] =
+  ## zlib layout: [0..255] for d-1 < 256, [256..511] indexed by (d-1) shr 7.
+  proc code(d: int): uint8 =
+    var i = 29
+    while distBase[i] > d: dec i
+    uint8(i)
+  for i in 0 .. 255: result[i] = code(i + 1)
+  for i in 2 .. 255: result[256 + i] = code((i shl 7) + 1)
+
+const lenTab = lenTable()
+const distTab = distTable()
+
+proc lenCode(l: int): int {.inline.} = int(lenTab[l])
+proc distCode(d: int): int {.inline.} =
+  if d <= 256: int(distTab[d - 1]) else: int(distTab[256 + ((d - 1) shr 7)])
 
 type Tok = object
   lit: uint16        # literal byte, or length (3..258) when dist > 0
@@ -209,16 +221,34 @@ proc adler32(data: openArray[byte]): uint32 =
     b = b mod 65521
   (b shl 16) or a
 
+{.push checks: off.}
+proc matchLen(p: ptr UncheckedArray[byte], a, b, maxLen: int): int {.inline.} =
+  ## Length of the common prefix of p[a..] and p[b..], eight bytes at a time.
+  var l = 0
+  when cpuEndian == littleEndian:
+    while l + 8 <= maxLen:
+      var x, y: uint64
+      copyMem(addr x, addr p[a + l], 8)
+      copyMem(addr y, addr p[b + l], 8)
+      let d = x xor y
+      if d != 0: return l + (countTrailingZeroBits(d) shr 3)
+      l += 8
+  while l < maxLen and p[a + l] == p[b + l]: inc l
+  l
+{.pop.}
+
 proc zlibCompress*(data: openArray[byte], chain = 48): seq[byte] =
   var w = BitW()
-  w.o = @[0x78'u8, 0x9C]
+  w.o = newSeqOfCap[byte](data.len div 32 + 1024)
+  w.o.add [0x78'u8, 0x9C]
   const win = 32768
   const hbits = 16
   let n = data.len
   var head = newSeq[int32](1 shl hbits)
   for i in 0 ..< head.len: head[i] = -1
   var prev = newSeq[int32](win)
-  var toks: seq[Tok]
+  var toks = newSeqOfCap[Tok](min(n, 60000))
+  let buf = if n > 0: cast[ptr UncheckedArray[byte]](unsafeAddr data[0]) else: nil
   template hash(i: int): int =
     ((int(data[i]) shl 10) xor (int(data[i + 1]) shl 5) xor int(data[i + 2])) and ((1 shl hbits) - 1)
   var i = 0
@@ -231,12 +261,13 @@ proc zlibCompress*(data: openArray[byte], chain = 48): seq[byte] =
       var tries = chain
       let maxLen = min(258, n - i)
       while cand >= 0 and i - cand <= win and tries > 0:
-        var l = 0
-        while l < maxLen and data[cand + l] == data[i + l]: inc l
-        if l > bestLen:
-          bestLen = l
-          bestDist = i - cand
-          if l == maxLen: break
+        # a longer match must agree at position bestLen: reject cheaply
+        if data[cand + bestLen] == data[i + bestLen]:
+          let l = matchLen(buf, cand, i, maxLen)
+          if l > bestLen:
+            bestLen = l
+            bestDist = i - cand
+            if l == maxLen: break
         cand = int(prev[cand and (win - 1)])
         dec tries
       prev[i and (win - 1)] = head[h]

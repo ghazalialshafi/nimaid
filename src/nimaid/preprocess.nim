@@ -88,7 +88,7 @@ proc matchFrontMatter*(text: string): Option[FrontMatterMatch] =
   let closingFence = indent & "---"
 
   proc closingEnd(pos: int): int =
-    if isLineBreak(text[pos]) and text[pos + 1 .. ^1].startsWith(closingFence):
+    if isLineBreak(text[pos]) and text.continuesWith(closingFence, pos + 1):
       lastLineBreakInWhitespaceRun(text, pos + 1 + closingFence.len)
     else:
       -1
@@ -152,7 +152,7 @@ proc stripDirectives*(text: string): string =
   var i = 0
   let len = text.len
   while i < len:
-    if text[i .. ^1].startsWith("%%{"):
+    if text.continuesWith("%%{", i):
       let endIdx = text.find("}%%", i + 3)
       if endIdx != -1:
         i = endIdx + 3
