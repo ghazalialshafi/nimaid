@@ -23,7 +23,7 @@
 #define NIMAID_VERSION_MAJOR 0
 #define NIMAID_VERSION_MINOR 6
 #define NIMAID_VERSION_PATCH 1
-#define NIMAID_VERSION_STRING "0.6.1"
+#define NIMAID_VERSION_STRING "0.6.2"
 /* Bumped only when the binary interface changes incompatibly. Compare with nimaid_abi_version(). */
 #define NIMAID_ABI_VERSION 1
 

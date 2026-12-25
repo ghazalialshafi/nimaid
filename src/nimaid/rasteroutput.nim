@@ -47,15 +47,13 @@ proc toReal(n: Node): real.Pvg_Paint =
 
 proc renderRgba*(root: Node, w, h: int): seq[byte] =
   ## Rasterises with PureVG's software canvas (pvg_engine_init must have been called).
-  var buf = newSeq[uint32](w * h)
+  result = newSeq[byte](w * h * 4)   # drawn into directly, no second copy of the image
   let canvas = real.pvg_swcanvas_create(real.PVG_ENGINE_OPTION_DEFAULT)
-  discard real.pvg_swcanvas_set_target(canvas, addr buf[0], uint32(w), uint32(w), uint32(h), real.PVG_COLORSPACE_ABGR8888S)
+  discard real.pvg_swcanvas_set_target(canvas, cast[ptr uint32](addr result[0]), uint32(w), uint32(w), uint32(h), real.PVG_COLORSPACE_ABGR8888S)
   discard real.pvg_canvas_add(canvas, toReal(root))
   discard real.pvg_canvas_update(canvas)
   discard real.pvg_canvas_draw(canvas, true)
   discard real.pvg_canvas_sync(canvas)
-  result = newSeq[byte](w * h * 4)
-  copyMem(addr result[0], addr buf[0], w * h * 4)
   discard real.pvg_canvas_destroy(canvas)
 
 type RenderedImage* = object

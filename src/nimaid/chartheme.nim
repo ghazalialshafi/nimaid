@@ -4,13 +4,24 @@ import std/[json, strutils, tables, math, options]
 import theme, config
 
 const themeData = staticRead("data/chart_themes.json")
-let themeTable = block:
-  var t = initTable[string, Table[string, string]]()
+const themeList = block:
+  ## The JSON is parsed by the compiler; only the theme in use is turned into a table at run time.
+  var all: seq[(string, seq[(string, string)])]
   for name, vars in parseJson(themeData):
-    var m = initTable[string, string]()
-    for k, v in vars: m[k] = v.getStr()
-    t[name] = m
-  t
+    var m: seq[(string, string)]
+    for k, v in vars: m.add (k, v.getStr())
+    all.add (name, m)
+  all
+
+proc themeVarsOf(name: string): Table[string, string] =
+  for (theme, vars) in themeList:
+    if theme == name:
+      for (k, v) in vars: result[k] = v
+      return
+
+proc hasTheme(name: string): bool =
+  for (theme, _) in themeList:
+    if theme == name: return true
 
 const cssNamed = {
   "aliceblue": 0xf0f8ff,
@@ -238,8 +249,8 @@ proc chartVars*(text: string, forcedTheme = ""): ChartVars =
   let cfg = readConfig(text)
   result.cfg = cfg
   let name = if forcedTheme.len > 0: forcedTheme else: cfg.cfgStr("theme", "")
-  let key = if name in themeTable: name else: "default"
-  result.v = themeTable[key]
+  let key = if hasTheme(name): name else: "default"
+  result.v = themeVarsOf(key)
   let tv = cfg.cfgSub("themeVariables")
   for k, val in tv:
     if val.kind == JObject:               # nested group, e.g. xyChart: {plotColorPalette: ...}

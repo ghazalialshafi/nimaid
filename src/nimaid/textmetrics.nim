@@ -13,29 +13,29 @@ type Run = object
 
 proc splitRuns(line: string): seq[Run] =
   var i = 0
-  var cur = ""
+  var start = 0          # plain text waiting to be emitted starts here
   while i < line.len:
     let n =
       if labelPictureProvider.clusterLength.isNil: 0
       else: labelPictureProvider.clusterLength(line, i)
     if n > 0:
-      if cur.len > 0:
-        result.add Run(text: cur)
-        cur = ""
+      if i > start: result.add Run(text: line.substr(start, i - 1))
       result.add Run(text: line.substr(i, i + n - 1), isEmoji: true)
       i += n
+      start = i
     else:
-      cur.add line[i]
       inc i
-  if cur.len > 0: result.add Run(text: cur)
+  if line.len > start: result.add Run(text: line.substr(start))
 
-proc textWidth(txt: string, size: float): float =
-  if txt.len == 0: return 0
-  let layout = layoutText(loadedFontName, txt, cfloat(size).float, 0.0, 0.0)
-  let box = bounds(flatten(layout.segs, layout.mat))
+proc measureText(font, txt: string, size: float): float =
+  let box = textExtentX(font, txt, cfloat(size).float)
   let width = cfloat(box.x1 - box.x0)
   if box.ok and width > 0: float(width + 2 * cfloat(box.x0))
   else: float(txt.len) * size * 0.6
+
+proc textWidth(txt: string, size: float): float =
+  if txt.len == 0: return 0
+  cachedWidth(loadedFontName, txt, size, measureText)
 
 proc lineWidth(line: string, size: float): float =
   for r in splitRuns(line):

@@ -19,30 +19,58 @@ type
 const PtToPx = 96.0 / 72.0   # PureVG font sizes are points
 const DefaultSvgFontFamily* = "'DejaVu Sans', Verdana, 'Trebuchet MS', Arial, sans-serif"
 
-proc f(v: float): string =
-  var s = formatFloat(v, ffDecimal, 2)
-  if '.' in s:
-    s = s.strip(leading = false, chars = {'0'})
-    s = s.strip(leading = false, chars = {'.'})
-  if s == "" or s == "-0": "0" else: s
-
-proc ff(v: float): string =
-  ## high-precision number for matrices / gradient transforms
-  var s = formatFloat(v, ffDecimal, 6)
-  if '.' in s:
-    s = s.strip(leading = false, chars = {'0'})
-    s = s.strip(leading = false, chars = {'.'})
-  if s == "" or s == "-0": "0" else: s
-
-proc num(v: float, dec: int): string =
-  ## shortest decimal form, no leading zero (".5", "-.5")
+proc addNum(o: var string, v: float, dec: int, bare: bool) =
+  ## Appends `v` with at most `dec` decimals and no trailing zeros ("-0" becomes "0");
+  ## `bare` also drops the zero before the point (".5"). Same text as formatting with
+  ## printf and trimming, which is still used whenever the rounding is at all close.
+  const pow10 = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0]
+  let x = abs(v) * pow10[dec]
+  if x < 1e9:                      # false for NaN too
+    let whole = int64(x)
+    let frac = x - float(whole)
+    if abs(frac - 0.5) > 1e-6:
+      var n = whole + int64(frac > 0.5)
+      if n == 0:
+        o.add '0'
+        return
+      var decimals = dec
+      while decimals > 0 and n mod 10 == 0:
+        n = n div 10
+        dec decimals
+      var buf: array[24, char]
+      var i = buf.len
+      var k = 0
+      while n != 0 or k < decimals:
+        dec i
+        buf[i] = char(ord('0') + int(n mod 10))
+        n = n div 10
+        inc k
+        if k == decimals:
+          dec i
+          buf[i] = '.'
+          if n == 0 and not bare:
+            dec i
+            buf[i] = '0'
+      if v < 0:
+        dec i
+        buf[i] = '-'
+      let at = o.len
+      o.setLen(at + buf.len - i)      # one append, not one per character
+      copyMem(addr o[at], addr buf[i], buf.len - i)
+      return
   var t = formatFloat(v, ffDecimal, dec)
   if '.' in t:
     t = t.strip(leading = false, chars = {'0'}).strip(leading = false, chars = {'.'})
-  if t == "" or t == "-0": return "0"
-  if t.startsWith("0."): t = t[1 .. ^1]
-  elif t.startsWith("-0."): t = "-" & t[2 .. ^1]
-  t
+  if t == "" or t == "-0": t = "0"
+  elif bare and t.startsWith("0."): t = t[1 .. ^1]
+  elif bare and t.startsWith("-0."): t = "-" & t[2 .. ^1]
+  o.add t
+
+proc f(v: float): string = result.addNum(v, 2, false)
+
+proc ff(v: float): string =
+  ## high-precision number for matrices / gradient transforms
+  result.addNum(v, 6, false)
 
 proc relPath(segs: openArray[Seg], dec: int): string =
   ## Relative-command path data. Rounding is tracked on the rounded current point, so it never drifts.
@@ -52,9 +80,16 @@ proc relPath(segs: openArray[Seg], dec: int): string =
   var last = ' '
   var first = true
   proc put(o: var string, v: float, dec: int) =
-    let t = num(v, dec)
-    if o.len > 0 and o[^1] in {'0' .. '9', '.'} and t[0] != '-': o.add ' '
-    o.add t
+    if o.len > 0 and o[^1] in {'0' .. '9', '.'} and not (v < 0):
+      o.add ' '
+      o.addNum(v, dec, true)
+    elif o.len > 0 and o[^1] in {'0' .. '9', '.'}:
+      # a negative value needs a separator only if it prints as "0"
+      let at = o.len
+      o.addNum(v, dec, true)
+      if o[at] != '-': o.insert(" ", at)
+    else:
+      o.addNum(v, dec, true)
   for sg in segs:
     case sg.op
     of 'M':
@@ -91,12 +126,10 @@ proc relPath(segs: openArray[Seg], dec: int): string =
 
 proc f3(v: float): string =
   ## opacities need 3 decimals so the SVG matches the exact 8-bit alpha used by the rasteriser
-  var s = formatFloat(v, ffDecimal, 3)
-  if '.' in s:
-    s = s.strip(leading = false, chars = {'0'}).strip(leading = false, chars = {'.'})
-  if s == "" or s == "-0": "0" else: s
+  result.addNum(v, 3, false)
 
 proc esc(s: string): string =
+  if s.find({'&', '<', '>', '"'}) < 0: return s
   s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
 proc rgbAttr(c: array[4, uint8], name: string): string =
@@ -116,7 +149,7 @@ proc transformAttr(n: Node): string =
 
 type Ctx = object
   defs: string
-  glyphIds: Table[string, string]      ## "font:code" -> id ("" = blank glyph)
+  glyphIds: Table[string, Table[int, string]]  ## font -> code -> id ("" = blank glyph)
   picIds: Table[string, string]        ## emoji svg text -> def id
   picCache: Table[string, Picture]
   mode: SvgTextMode
@@ -192,14 +225,16 @@ proc pictureDef(cx: var Ctx, svg: string): tuple[id: string, pic: Picture] =
 
 # ---------------------------------------------------------------- text
 proc glyphId(cx: var Ctx, font: string, code: int): string =
-  let key = font & ":" & $code
-  if key in cx.glyphIds: return cx.glyphIds[key]
+  cx.glyphIds.withValue(font, byCode):
+    byCode[].withValue(code, hit):
+      return hit[]
   let d = relPath(glyphSegs(font, code), 0)
-  if d.len == 0: cx.glyphIds[key] = ""; return ""
-  inc cx.nGlyph
-  let id = &"g{cx.nGlyph}"
-  cx.defs.add &"<path id=\"{id}\" d=\"{d}\"/>\n"
-  cx.glyphIds[key] = id
+  var id = ""
+  if d.len > 0:
+    inc cx.nGlyph
+    id = "g" & $cx.nGlyph
+    cx.defs.add "<path id=\""; cx.defs.add id; cx.defs.add "\" d=\""; cx.defs.add d; cx.defs.add "\"/>\n"
+  cx.glyphIds.mgetOrPut(font, initTable[int, string]())[code] = id
   id
 
 proc emitText(cx: var Ctx, n: Node, o: var string, op: string) =
@@ -216,9 +251,10 @@ proc emitText(cx: var Ctx, n: Node, o: var string, op: string) =
     for g in pl.glyphs:
       let id = cx.glyphId(n.font, g.code)
       if id.len == 0: continue
-      let xs = if g.x == 0: "" else: &" x=\"{f(g.x)}\""
-      let ys = if g.y == 0: "" else: &" y=\"{f(g.y)}\""
-      uses.add &"<use xlink:href=\"#{id}\"{xs}{ys}/>"
+      uses.add "<use xlink:href=\"#"; uses.add id; uses.add '"'
+      if g.x != 0: uses.add " x=\""; uses.addNum(g.x, 2, false); uses.add '"'
+      if g.y != 0: uses.add " y=\""; uses.addNum(g.y, 2, false); uses.add '"'
+      uses.add "/>"
     if uses.len == 0: return
     let m = translateM(tx, ty) * rotateM(n.rot) * scaleM(sc) * Mat(a: pl.scale, d: pl.scale, f: pl.ascentPx)
     o.add &"<g aria-label=\"{esc(n.text)}\" transform=\"matrix({ff(m.a)} {ff(m.b)} {ff(m.c)} {ff(m.d)} {f(m.e)} {f(m.f)})\"{fill}{op}>{uses}</g>\n"

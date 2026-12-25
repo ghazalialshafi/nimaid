@@ -145,18 +145,21 @@ proc matchDirectionStmt(L: Lexer): (int, string) =
   ## .*direction\s+(TB|BT|RL|LR|TD)[^\n]*   (rules tried in file order)
   var eol = L.pos
   while eol < L.src.len and L.src[eol] != '\n': inc eol
+  # look only inside this line: searching the whole source made lexing quadratic
+  let last = eol - 1
+  if L.src.find("direction", L.pos, last) < 0: return (0, "")
   for name in ["TB", "BT", "RL", "LR", "TD"]:
     var best = -1
     var k = L.pos
-    while true:
-      let f = L.src.find("direction", k)
-      if f < 0 or f >= eol: break
+    while k <= last:
+      let f = L.src.find("direction", k, last)
+      if f < 0: break
       var j = f + 9
       var ws = 0
       while j < eol and isWs(L.src[j]):
         inc j
         inc ws
-      if ws > 0 and L.src.substr(j, j + 1) == name: best = f
+      if ws > 0 and j + 1 < L.src.len and L.src[j] == name[0] and L.src[j + 1] == name[1]: best = f
       k = f + 1
     if best >= 0: return (eol - L.pos, name)
   (0, "")

@@ -303,8 +303,17 @@ proc pvg_canvas_draw*(c: Pvg_Canvas, clear: bool): Pvg_Result =
         let i = (y * c.w + x) * 4
         L.px[i] = u[0]; L.px[i + 1] = u[1]; L.px[i + 2] = u[2]; L.px[i + 3] = u[3]
   for p in c.root: render(L, p, Ident)
+  # Neighbouring pixels usually share a colour (backgrounds, fills): convert each run once.
+  {.push checks: off.}    # plain w*h walk over buffers sized above
+  var last: array[4, float32]
+  var packed = pack(0, 0, 0, 0, c.cs)
   for y in 0..<c.h:
     for x in 0..<c.w:
       let i = (y * c.w + x) * 4
-      dst[y * c.stride + x] = pack(L.px[i], L.px[i + 1], L.px[i + 2], L.px[i + 3], c.cs)
+      let cur = [L.px[i], L.px[i + 1], L.px[i + 2], L.px[i + 3]]
+      if not equalMem(unsafeAddr cur, addr last, sizeof(last)):
+        last = cur
+        packed = pack(cur[0], cur[1], cur[2], cur[3], c.cs)
+      dst[y * c.stride + x] = packed
+  {.pop.}
   PVG_RESULT_SUCCESS

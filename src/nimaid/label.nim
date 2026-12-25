@@ -10,6 +10,7 @@ proc setTextMeasurer*(m: TextMeasureProc) = activeMeasurer = m
 proc labelText*(s: string): string =
   ## Normalises mermaid label markup: <br>, <br/>, <br /> and literal "\n" become real newlines.
   result = s
+  if s.find('<') < 0 and s.find('\\') < 0: return   # nothing any tag could match
   for tag in ["<br/>", "<br />", "<br>", "<BR/>", "<BR>", "\\n"]:
     result = result.replace(tag, "\n")
 
