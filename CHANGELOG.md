@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.2] - 2026-12-25
+
+### Improvements
+- performance improvements
+
+
 ## [0.6.1] - 2026-11-26
 
 ### Fixed
